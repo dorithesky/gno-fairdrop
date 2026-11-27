@@ -238,6 +238,28 @@ function b64(s) {
   return btoa(bin);
 }
 
+// Integers are not carried as a typed JSON value by vm/qeval_json (only a type
+// id and a base64 blob), so an integer read goes through the plain-text qeval
+// and takes the number out of "(3 int)".
+async function qevalInt(expr) {
+  const res = await fetch(RPC, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0", id: 1, method: "abci_query",
+      params: { path: "vm/qeval", data: b64(REALM + "." + expr) },
+    }),
+  });
+  const body = await res.json();
+  const base = body?.result?.response?.ResponseBase;
+  if (!base) throw new Error("no answer from the node");
+  if (base.Error) throw new Error(String(base.Error).replace(/^\/std\./, ""));
+  const txt = new TextDecoder().decode(Uint8Array.from(atob(base.Data || ""), c => c.charCodeAt(0)));
+  const m = txt.match(/\((-?\d+)\s+(?:int|uint64)\)/);
+  if (!m) throw new Error("not an integer answer: " + txt.trim().slice(0, 80));
+  return Number(m[1]);
+}
+
 /* ---------------------------------------------------------------- hashing + draw */
 
 async function sha256hex(s) {
@@ -362,6 +384,7 @@ async function verify(proof) {
 /* ---------------------------------------------------------------- rendering */
 
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function msg(e) { return typeof e === "string" ? e : String((e && e.message) || e); }
 function short(a) { return a.length > 20 ? a.slice(0, 10) + "…" + a.slice(-6) : a; }
 function badge(ph) {
   const map = { open: "open", reveal: "reveal", drawable: "drawable", drawn: "drawn", cancelled: "cancelled" };
@@ -371,7 +394,7 @@ function badge(ph) {
 async function loadDraws() {
   const chips = document.getElementById("chips");
   try {
-    const n = Number(await qeval(`EventCount()`));
+    const n = await qevalInt("EventCount()");
     S.count = n;
     if (!n) { chips.innerHTML = `<p class="muted">no draws on this realm yet</p>`; return; }
     const ids = [];
@@ -380,7 +403,7 @@ async function loadDraws() {
     chips.querySelectorAll(".chip").forEach(b => b.addEventListener("click", () => selectDraw(Number(b.dataset.id))));
     await selectDraw(n);                      // newest first
   } catch (e) {
-    chips.innerHTML = `<p class="err">could not reach the chain: ${esc(e.message)}</p>`;
+    chips.innerHTML = `<p class="err">could not reach the chain: ${esc(msg(e))}</p>`;
   }
 }
 
@@ -402,7 +425,7 @@ async function selectDraw(id) {
     const v = await verify(proof);
     renderChecks(proof, v);
   } catch (e) {
-    document.getElementById("eventCard").innerHTML = `<p class="err">${esc(e.message)}</p>`;
+    document.getElementById("eventCard").innerHTML = `<p class="err">${esc(msg(e))}</p>`;
   }
 }
 
