@@ -159,6 +159,10 @@ scripts/demo-local.sh
 
 # deploy to a chain (gnomcp profile names: testnet | local)
 scripts/deploy.py --profile testnet
+
+# is the deployment still healthy? packages live + every drawn result
+# recomputes from chain state (read-only; signs nothing, spends nothing)
+scripts/live-check.py
 ```
 
 A single draw, by hand, on Onyx:
@@ -245,6 +249,14 @@ The winner order then comes from a SHA-256 counter-mode stream over that seed (`
 - **The draw is permissionless.** Once the reveal window is over, the outcome is already determined; anyone can pay the gas to write it down. The realm also allows an early draw when every sealed ticket has revealed.
 - **Realm state is plain data.** Tickets are `[]fairness.Ticket` kept in canonical order; the map of vouches is keyed by address string. No pointer graphs, no package-held state.
 - **`Proof(id)`** exists so tooling does not have to scrape rendered pages: one query returns the domain, chain, slots, seed and every ticket with its seal, secret and rank.
+
+### Automated check
+
+`.github/workflows/daily-verify.yml` runs `scripts/live-check.py` every day (and on
+every push): both packages must still be `live`, and every draw that has a result
+must still recompute through `verify.py`. Read-only — nothing is signed and no gas
+is spent — so a green run means the testnet deployment a judge opens today is the
+one that still verifies.
 
 ## 9. Roadmap
 
