@@ -42,7 +42,7 @@ the pages.
 
 ```sh
 git clone https://github.com/dorithesky/gno-fairdrop && cd gno-fairdrop
-scripts/test.sh          # lint + 40 tests + a path/gnomod consistency check
+scripts/test.sh          # lint + 39 tests + a path/gnomod consistency check
 ```
 
 The suite pins the parts that would be silent if they broke: the digest is
