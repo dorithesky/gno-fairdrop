@@ -1,0 +1,29 @@
+name: daily-verify
+
+# Read-only: reads the deployed realm, signs nothing, spends nothing.
+# Packages must still be live, and every draw with a result must still
+# recompute from the seals and secrets on chain. The same check by hand:
+#   python3 scripts/live-check.py
+
+on:
+  schedule:
+      - cron: "0 21 * * *"   # 06:00 KST
+        push:
+            branches: [main]
+              workflow_dispatch:
+
+              permissions:
+                contents: read
+
+                jobs:
+                  live:
+                      name: the deployed realm still verifies
+                          runs-on: ubuntu-latest
+                              steps:
+                                    - uses: actions/checkout@v4
+                                          - uses: actions/setup-python@v5
+                                                  with:
+                                                            python-version: "3.12"
+                                                                  - name: packages live, every drawn result recomputes
+                                                                          run: python3 scripts/live-check.py --rpc https://rpc.onyx.testnets.gno.land:443
+                                                                          
