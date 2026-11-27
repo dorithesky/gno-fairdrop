@@ -13,6 +13,13 @@ testnet    onyx-1
 **Demo (1m44s, 1280×720):** <https://cdn.jsdelivr.net/gh/dorithesky/gno-fairdrop@main/demo.mp4>
 — the recorded Onyx run on screen, then `scripts/verify.py` recomputing the same winners from chain state. The file is committed at the repository root (`demo.mp4`, 3.2 MB), so it streams straight from the CDN.
 
+**Live board (no install, no build step):** <https://dorithesky.github.io/gno-fairdrop/>
+— reads a draw from the realm over one public RPC call and re-hashes every seal and
+the seed **in the browser**, with a green or red line per check. It also makes a
+seal for a ticket you want to enter.
+
+**Judge's path, in five minutes:** [JUDGES.md](JUDGES.md) · **threat model:** [SECURITY.md](SECURITY.md)
+
 ---
 
 ## 1. What is deployed
@@ -25,7 +32,9 @@ testnet    onyx-1
 gnoweb:
 <https://onyx.testnets.gno.land/r/g1k6cl2huxpps9fxls8tqyxknvl7fgq9hua3f2yt/fairdrop>
 
-**Current chain state: both packages are `live`** (an approver enabled them on 2026-11-25) and a full draw has run on the testnet — see `docs/onyx-demo.md` for the transactions, seed and winners. Before that, both had been parked: Onyx runs `vm:p:code_submission_policy = inert`, so a deploy is accepted, stored and paid for, but it is not type-checked, executed or callable until an address on the chain's `vm:p:pkg_approvers` list sends `MsgEnablePackage`. That queue held well over 130 packages when this was written, and those seven approver accounts are hand-operated.
+**Current chain state: both packages are `live`** (an approver enabled them on 2026-11-25) and three draws have run on the testnet — see `docs/onyx-demo.md` for the first
+run and `docs/onyx-draw3.md` for a selective one (four tickets, one forfeit, one 3×
+weighted ticket, one winner). Before that, both had been parked: Onyx runs `vm:p:code_submission_policy = inert`, so a deploy is accepted, stored and paid for, but it is not type-checked, executed or callable until an address on the chain's `vm:p:pkg_approvers` list sends `MsgEnablePackage`. That queue held well over 130 packages when this was written, and those seven approver accounts are hand-operated.
 
 What to do if a redeploy is ever parked the same way (a person has to do this part):
 
@@ -91,12 +100,15 @@ gno-fairdrop/
 ├─ p/fairness/                  the reusable engine (pure functions, no state)
 │  ├─ seal.gno                  canonical seal string, digest, verify, seed fold
 │  ├─ draw.gno                  canonical roster insert/find, SHA-256 stream, weighted draw
-│  ├─ *_test.gno                14 unit tests incl. distribution checks
+│  ├─ *_test.gno                19 tests incl. distribution, property and golden-vector checks
 │  └─ README.md                 API notes for other realms that want to import it
 ├─ r/fairdrop/                  the realm
 │  ├─ fairdrop.gno              state, lifecycle, reads, Proof()
 │  ├─ render.gno                gnoweb pages (board, draw, verify, receipt, create)
-│  └─ fairdrop_test.gno         18 lifecycle + adversarial tests
+│  └─ *_test.gno                20 lifecycle + adversarial tests
+├─ web/index.html               the live board: reads Proof(id), re-hashes it in the browser, makes seals
+├─ JUDGES.md                    the five-minute path for a judge
+├─ SECURITY.md                  threat model: adversaries, answers, deliberate limits
 ├─ demo.mp4                    1m44s walkthrough of the onyx-1 run (CDN-friendly)
 ├─ scripts/
 │  ├─ seal.sh                   make a secret and its seal for one entrant
@@ -106,11 +118,12 @@ gno-fairdrop/
 │  └─ test.sh                   lint + tests + path consistency check
 └─ docs/
    ├─ local-demo.md             captured output of demo-local.sh
-   ├─ onyx-demo.md              the live onyx-1 run: every tx, seed, winners, verification
+   ├─ onyx-demo.md              the first live onyx-1 run: every tx, seed, winners, verification
+   ├─ onyx-draw3.md             the selective run: four tickets, a forfeit, a 3× ticket, one winner
    └─ submission-draft.md       DoraHacks submission text
 ```
 
-About 1,330 lines of Gno (implementation) and 940 lines of tests. MIT licensed — see `LICENSE`.
+About 1,330 lines of Gno (implementation) and 1,310 lines of tests. MIT licensed — see `LICENSE`.
 
 ## 4. The engine: `gno.land/p/…/fairness`
 
@@ -132,7 +145,8 @@ Pure functions only — no package state — so another realm can import it with
 
 ## 5. Run it
 
-Requirements: Go ≥ 1.24 and the gno toolchain (`gno`, `gnodev`, `gnokey`), plus `gnomcp` for deploys. The toolchain used to build and test this project lives at `/workspace/toolchain` in the same workspace (`gno`, `gnodev`, `gnokey` in `bin/`, built from `github.com/gnolang/gno` at commit `a6fa061`); add `/workspace/toolchain/bin` to `PATH`.
+Requirements: Go ≥ 1.24 and the gno toolchain (`gno`, `gnodev`, `gnokey`), plus `gnomcp` for deploys. The toolchain used to build and test this project was built from
+`github.com/gnolang/gno` at commit `a6fa061`; put its `bin/` on your `PATH` (or set `GNO=` to your `gno` binary).
 
 ```sh
 # unit + integration tests, lint, and a check that every path in the code
@@ -208,14 +222,17 @@ The winner order then comes from a SHA-256 counter-mode stream over that seed (`
 
 ## 7. Tests
 
-`scripts/test.sh` runs `gno lint` and 32 tests (14 in the engine, 18 in the realm). What they actually pin down:
+`scripts/test.sh` runs `gno lint` and 39 tests (19 in the engine, 20 in the realm). What they actually pin down:
 
 | area | tests |
 |---|---|
 | sealing | digest is stable and sensitive to every input; canonical form; upper-case/space-padded seals accepted; wrong weight, entrant, secret or domain rejected; malformed digests and out-of-range secrets rejected |
 | seed fold | deterministic; changes with domain, chain, event id, any leaf and leaf order; empty fold still well defined |
 | roster | canonical order regardless of arrival order; duplicate entrant, empty id and zero weight refused; binary search |
-| draw | deterministic; no repeats; `k=0`, `k<0`, `k>n`, empty roster, all-zero weights; **90/10 weighted split holds over 2,000 seeds**; **four equal tickets each win 21–29 % of 4,000 draws** |
+| draw | deterministic; no repeats; `k=0`, `k<0`, `k>n`, empty roster, all-zero weights; **90/10 weighted split holds over 2,000 seeds**; **four equal tickets each win 21–29 % of 4,000 draws**; **300 randomised rosters (a fixed LCG, so the run is reproducible) each return distinct in-roster winners and the same list twice** |
+| the byte stream | a **golden vector**: four `Uint64`s and eight `Below` values pinned to numbers computed independently from the spec, so a change to the hash construction breaks the Go tests, `verify.py` and the browser page together; 20,000 `Below(10)` values land in every bucket within 1 % |
+| proof | `Proof(id)` carries one entrant object per ticket in canonical order with seal, secret and rank; exactly one rank 1; no newline that could break a strict JSON parse |
+| phase | every deadline checked at the second before and the second of: open → reveal → drawable → drawn, plus cancelled winning over everything |
 | realm lifecycle | create → seal 3 → reveal 3 → draw; winners reproducible from public data; drawn page, verify page and receipt all expose the inputs |
 | realm refusals | second ticket per address; seal after close; bad digest; reveal of someone else's secret or with the wrong secret; double reveal; reveal without a ticket; draw before the deadline or twice; cancel by a stranger, after close, or twice; unknown event; **a seal from event 1 cannot open a ticket in event 2** |
 | weight | vouch before sealing only, capped, creator-only; unvouched entrant cannot claim weight > 1; weight is sealed in |

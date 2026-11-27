@@ -1,0 +1,5 @@
+.prize-wallet/
+.prize-wallet-info.json
+
+# python caches from the helper scripts
+scripts/__pycache__/
