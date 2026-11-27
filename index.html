@@ -212,13 +212,15 @@ async function qeval(expr) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       jsonrpc: "2.0", id: 1, method: "abci_query",
-      params: { path: "vm/qeval_json", data: b64(expr) },
+      params: { path: "vm/qeval_json", data: b64(REALM + "." + expr) },
     }),
   });
   const body = await res.json();
-  const raw = body?.result?.response?.ResponseBase?.Data;
-  const err = body?.result?.response?.ResponseBase?.Error;
-  if (!raw) throw new Error(err ? JSON.stringify(err) : "empty answer from the node");
+  const base = body?.result?.response?.ResponseBase;
+  if (!base) throw new Error("no answer from the node");
+  if (base.Error) throw new Error(String(base.Error).replace(/^\/std\./, ""));
+  if (!base.Data) throw new Error("empty answer from the node");
+  const raw = base.Data;
   // base64 -> utf8 -> {results:[{T:…,V:{value:…}}]}
   const txt = new TextDecoder().decode(Uint8Array.from(atob(raw), c => c.charCodeAt(0)));
   const parsed = JSON.parse(txt);
