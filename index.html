@@ -62,6 +62,7 @@
   .banner{margin-top:12px; padding:10px 12px; border-radius:10px; font-size:13.5px}
   .banner.ok{background:#12271f; border:1px solid #2c5a48; color:#bdf0dc}
   .banner.no{background:#2a1719; border:1px solid #5c2f31; color:#ffd7d8}
+  .banner.skip{background:#22201a; border:1px solid #4a4330; color:#e6dcc2}
   details{margin-top:10px}
   summary{cursor:pointer; color:var(--acc2); font-size:13px}
   pre{background:#0b1017; border:1px solid var(--line); border-radius:10px; padding:12px; overflow:auto; font-size:12px; margin:10px 0}
@@ -486,8 +487,8 @@ function renderChecks(p, v) {
       <div>${esc(c.text)}</div></div>`).join("");
   const hard = v.checks.filter(c => !c.skip);
   const allOk = hard.length > 0 && hard.every(c => c.ok);
-  document.getElementById("verdict").innerHTML = hard.length === 0
-    ? `<div class="banner ok">Nothing to check yet: the draw has not produced a result.</div>`
+  document.getElementById("verdict").innerHTML = !p.seed
+    ? `<div class="banner skip">No result to check yet: this draw has no seed, so there is nothing to recompute. The entries that are on chain are shown above as they are.</div>`
     : allOk
       ? `<div class="banner ok">Every check passed. The winners above follow from the seals, the revealed secrets and the weights on chain — recomputed here, not fetched as a conclusion.</div>`
       : `<div class="banner no">At least one check failed. Treat the result as unproven and read the failing line.</div>`;
