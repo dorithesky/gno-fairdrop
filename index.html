@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FairDrop — a raffle you can check in your browser</title>
+<meta name="description" content="FairDrop is a commit–reveal raffle on gno.land. This page reads a draw straight from the chain and recomputes its winners in your browser." />
+<style>
+  :root{
+    --bg:#0d1117; --panel:#151c26; --panel2:#1b2430; --line:#2a3644;
+    --ink:#e8eef6; --dim:#93a4b8; --acc:#5fd3a6; --acc2:#7cb8ff;
+    --warn:#f0b866; --bad:#f2777a; --gold:#e7c46a;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:radial-gradient(1100px 520px at 78% -8%, #17313a 0%, var(--bg) 58%);
+       color:var(--ink); font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  a{color:var(--acc2); text-decoration:none}
+  a:hover{text-decoration:underline}
+  code,pre,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  header{position:sticky; top:0; z-index:9; display:flex; gap:16px; align-items:baseline;
+         padding:12px 22px; border-bottom:1px solid var(--line);
+         background:rgba(13,17,23,.82); backdrop-filter:blur(8px)}
+  header .brand{font-weight:700; letter-spacing:.4px}
+  header .tag{color:var(--dim); font-size:12px}
+  header nav{margin-left:auto; display:flex; gap:16px; font-size:13px}
+  main{max-width:1060px; margin:0 auto; padding:28px 22px 80px}
+  h1{font-size:30px; line-height:1.2; margin:8px 0 10px; letter-spacing:-.2px}
+  h2{font-size:18px; margin:38px 0 12px; padding-bottom:8px; border-bottom:1px solid var(--line)}
+  h3{font-size:14px; margin:22px 0 8px; color:var(--dim); text-transform:uppercase; letter-spacing:.7px}
+  p{margin:8px 0}
+  .lede{font-size:17px; color:#cdd9e6; max-width:74ch}
+  .row{display:flex; gap:10px; flex-wrap:wrap; align-items:center}
+  .chips{margin:16px 0 10px}
+  .chip{padding:6px 12px; border:1px solid var(--line); border-radius:999px; background:var(--panel);
+        color:var(--ink); font-size:13px; cursor:pointer}
+  .chip[aria-pressed="true"]{border-color:var(--acc); color:var(--acc); background:#12251f}
+  .card{border:1px solid var(--line); border-radius:12px; background:var(--panel); padding:16px 18px}
+  .grid{display:grid; gap:14px}
+  @media(min-width:820px){ .cols2{grid-template-columns:1.15fr .85fr} }
+  .kv{display:grid; grid-template-columns:max-content 1fr; gap:4px 16px; font-size:13.5px}
+  .kv dt{color:var(--dim)}
+  .kv dd{margin:0}
+  .badge{display:inline-flex; gap:6px; align-items:center; padding:3px 10px; border-radius:999px;
+         font-size:12px; border:1px solid var(--line); background:var(--panel2); text-transform:uppercase; letter-spacing:.6px}
+  .badge.drawn{color:var(--acc); border-color:#2c5a48}
+  .badge.open{color:var(--acc2); border-color:#2d4a6a}
+  .badge.reveal{color:var(--warn); border-color:#5b4a2a}
+  .badge.drawable{color:var(--gold); border-color:#5c4d22}
+  .badge.cancelled{color:var(--bad); border-color:#5c2f31}
+  table{width:100%; border-collapse:collapse; font-size:13px}
+  th,td{text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top}
+  th{color:var(--dim); font-weight:600; font-size:11.5px; text-transform:uppercase; letter-spacing:.6px}
+  td.addr{font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; word-break:break-all}
+  tr.win td{background:#132320}
+  tr.forfeit td{color:var(--dim)}
+  .hex{font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; word-break:break-all; color:#b9c9da}
+  .check{display:flex; gap:10px; padding:9px 0; border-bottom:1px dashed var(--line); align-items:flex-start}
+  .check:last-child{border-bottom:none}
+  .check .mark{flex:0 0 20px; font-weight:700}
+  .ok{color:var(--acc)} .no{color:var(--bad)} .skip{color:var(--warn)}
+  .banner{margin-top:12px; padding:10px 12px; border-radius:10px; font-size:13.5px}
+  .banner.ok{background:#12271f; border:1px solid #2c5a48; color:#bdf0dc}
+  .banner.no{background:#2a1719; border:1px solid #5c2f31; color:#ffd7d8}
+  details{margin-top:10px}
+  summary{cursor:pointer; color:var(--acc2); font-size:13px}
+  pre{background:#0b1017; border:1px solid var(--line); border-radius:10px; padding:12px; overflow:auto; font-size:12px; margin:10px 0}
+  input,select,textarea{background:var(--panel2); color:var(--ink); border:1px solid var(--line);
+        border-radius:8px; padding:8px 10px; font:13px ui-monospace,Menlo,Consolas,monospace; width:100%}
+  label{display:block; font-size:12px; color:var(--dim); margin:10px 0 4px; letter-spacing:.3px}
+  button.act{background:#173a2e; color:#c9f4e3; border:1px solid #2c5a48; border-radius:8px;
+        padding:8px 14px; font-size:13px; cursor:pointer}
+  button.act:hover{background:#1d4a3a}
+  .muted{color:var(--dim); font-size:13px}
+  .pill{font-size:11.5px; color:var(--dim); border:1px solid var(--line); border-radius:999px; padding:2px 8px}
+  footer{margin-top:48px; padding-top:16px; border-top:1px solid var(--line); color:var(--dim); font-size:12.5px}
+  .err{color:var(--bad)}
+  .copyrow{display:flex; gap:8px; align-items:center}
+  .copyrow input{flex:1}
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">FairDrop</span>
+  <span class="tag">a raffle you can check in your browser</span>
+  <nav>
+    <a href="https://github.com/dorithesky/gno-fairdrop">repo</a>
+    <a href="https://onyx.testnets.gno.land/r/g1k6cl2huxpps9fxls8tqyxknvl7fgq9hua3f2yt/fairdrop">gnoweb</a>
+    <a href="https://cdn.jsdelivr.net/gh/dorithesky/gno-fairdrop@main/demo.mp4">demo</a>
+  </nav>
+</header>
+
+<main>
+  <h1>The winners are already decided.<br/>This page only does the arithmetic.</h1>
+  <p class="lede">
+    FairDrop is a commit–reveal raffle that lives in one realm on gno.land. Entrants publish a hash
+    of a secret while entries are open, reveal the secret afterwards, and the draw's seed is folded
+    out of those reveals. Nothing here is a promise: the page reads the deployed realm over a public
+    RPC and recomputes the seals, the seed and the winners in this tab. If it disagreed with the
+    chain, you would see it in red.
+  </p>
+  <div class="row" style="margin-top:14px">
+    <span class="pill">realm <span class="mono">gno.land/r/g1k6cl2huxpps9fxls8tqyxknvl7fgq9hua3f2yt/fairdrop</span></span>
+    <span class="pill">chain onyx-1</span>
+    <span class="pill">WebCrypto SHA-256</span>
+  </div>
+
+  <h2>1. The board</h2>
+  <div class="chips row" id="chips"></div>
+  <div id="board" class="grid cols2">
+    <div class="card" id="eventCard"><p class="muted">reading the chain…</p></div>
+    <div class="card" id="sideCard"><p class="muted">…</p></div>
+  </div>
+
+  <h2>2. Check it yourself</h2>
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <div><strong id="checkTitle">verification</strong></div>
+      <div class="muted" id="checkWhen"></div>
+    </div>
+    <div id="checks" style="margin-top:6px"></div>
+    <div id="verdict"></div>
+    <details>
+      <summary>the exact string the seed is folded from</summary>
+      <pre id="preimage" class="hex">—</pre>
+    </details>
+    <details>
+      <summary>how each check is computed (no library, no server)</summary>
+      <pre>seal_i   = sha256("fairdrop/seal/v1|" + domain + "|" + address + "|" + weight + "|" + secret)
+leaf_i   = seal_i + ":" + secret                       (only tickets that revealed)
+preimage = "fairdrop/seed/v1|" + domain + "|" + chain_id + "|" + event
+           + "|" + leaf_1 + "|" + leaf_2 + "|" ... + "|"
+seed     = sha256(preimage)
+draw     = for rank = 1..slots:
+             pick  = stream.Below(total_weight)         stream = sha256(seed + "|" + counter), 8 bytes at a time
+             walk  = tickets in ascending address order, subtract weights until one is picked
+             take  = that ticket, remove it, repeat     (weighted, without replacement)</pre>
+    </details>
+  </div>
+
+  <h2>3. Seal a ticket</h2>
+  <p class="muted">A ticket is one hash of a secret you never publish until the reveal. Make it here,
+  or make it anywhere — the realm only checks that the hash opens.</p>
+  <div class="grid cols2">
+    <div class="card">
+      <label for="fAddr">your gno address</label>
+      <input id="fAddr" placeholder="g1…" autocomplete="off" spellcheck="false" />
+      <label for="fWeight">ticket weight</label>
+      <input id="fWeight" value="1" inputmode="numeric" />
+      <label for="fSecret">secret (16–256 printable ASCII, keep it until the reveal)</label>
+      <div class="copyrow">
+        <input id="fSecret" spellcheck="false" autocomplete="off" />
+        <button class="act" id="bGen" type="button">random</button>
+      </div>
+      <div class="row" style="margin-top:14px"><button class="act" id="bSeal" type="button">make the seal</button>
+      <span class="muted" id="sealErr"></span></div>
+    </div>
+    <div class="card">
+      <label for="fSeal">seal (this is what goes on chain)</label>
+      <div class="copyrow"><input id="fSeal" readonly /><button class="act" id="bCopy" type="button">copy</button></div>
+      <label for="fCmd">and the command that publishes it</label>
+      <pre id="fCmd" class="hex">fill the form on the left…</pre>
+    </div>
+  </div>
+
+  <h2>4. How one draw runs</h2>
+  <table>
+    <tr><th>phase</th><th>who acts</th><th>what the chain fixes</th></tr>
+    <tr><td><span class="badge open">open</span></td><td>organizer <span class="mono">Create</span>, entrants <span class="mono">Register</span></td>
+        <td>the roster, the weights and the block-time deadline. Only a hash of each secret is on chain.</td></tr>
+    <tr><td><span class="badge reveal">reveal</span></td><td>entrants <span class="mono">Reveal</span></td>
+        <td>a secret that does not re-hash to its own seal is refused; a ticket that never reveals forfeits.</td></tr>
+    <tr><td><span class="badge drawable">drawable</span></td><td>anyone, or a passer-by</td>
+        <td>the seed folds out of the revealed seals in address order — the outcome is already fixed before this step.</td></tr>
+    <tr><td><span class="badge drawn">drawn</span></td><td>nobody</td>
+        <td>the ranks stay as written; every input needed to recompute them stays on chain.</td></tr>
+  </table>
+
+  <h2>5. Limits, stated honestly</h2>
+  <ul class="muted" style="max-width:80ch">
+    <li><strong>Withholding.</strong> An entrant who seals and never reveals forfeits, but choosing
+      <em>whether</em> to reveal changes which leaves the seed folds over, so a withholder can shift the
+      outcome away from the seed they would otherwise have produced. They cannot promote anyone.</li>
+    <li><strong>One ticket per address, not per person.</strong> Addresses are cheap; verified weight
+      needs an outside identity source. The realm's <span class="mono">Vouch</span> lets an organizer set a
+      weight before an entrant seals, and never after.</li>
+    <li><strong>The page is not the source of truth.</strong> Every number below comes from
+      <span class="mono">Proof(id)</span> on the realm, and the same arithmetic is in
+      <span class="mono">scripts/verify.py</span> if you would rather not use a browser at all.</li>
+  </ul>
+
+  <footer>
+    MIT · <a href="https://github.com/dorithesky/gno-fairdrop">github.com/dorithesky/gno-fairdrop</a> ·
+    engine <span class="mono">gno.land/p/g1k6cl2huxpps9fxls8tqyxknvl7fgq9hua3f2yt/fairness</span> ·
+    no server, no indexer, no build step.
+  </footer>
+</main>
+
+<script>
+const RPC = "https://rpc.onyx.testnets.gno.land:443";
+const REALM = "gno.land/r/g1k6cl2huxpps9fxls8tqyxknvl7fgq9hua3f2yt/fairdrop";
+const pkg = REALM.split("gno.land/r/")[1];
+const LABELS = { 1: "Launch raffle (3 winners)", 2: "Cancelled before entries closed", 3: "One winner of four" };
+
+const S = { draws: [], current: null, proof: null, phase: "", count: 0 };
+
+/* ---------------------------------------------------------------- chain reads */
+
+async function qeval(expr) {
+  const res = await fetch(RPC, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0", id: 1, method: "abci_query",
+      params: { path: "vm/qeval_json", data: b64(expr) },
+    }),
+  });
+  const body = await res.json();
+  const raw = body?.result?.response?.ResponseBase?.Data;
+  const err = body?.result?.response?.ResponseBase?.Error;
+  if (!raw) throw new Error(err ? JSON.stringify(err) : "empty answer from the node");
+  // base64 -> utf8 -> {results:[{T:…,V:{value:…}}]}
+  const txt = new TextDecoder().decode(Uint8Array.from(atob(raw), c => c.charCodeAt(0)));
+  const parsed = JSON.parse(txt);
+  const r = (parsed.results || [])[0];
+  if (!r) throw new Error("no result");
+  if (r.V && "value" in r.V) return r.V.value;
+  if (r.T && r.T.value) return r.T.value;
+  return r;
+}
+
+function b64(s) {
+  const bytes = new TextEncoder().encode(s);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+/* ---------------------------------------------------------------- hashing + draw */
+
+async function sha256hex(s) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+// Mirror of p/fairness.Stream: sha256(seed + "|" + ctr) gives 32 bytes, 8 at a
+// time, big-endian; Below(n) rejects the tail so no residue is favoured.
+function makeStream(seed) {
+  let pool = new Uint8Array(0), pos = 0, ctr = 0;
+  const hexBytes = h => Uint8Array.from(h.match(/../g).map(x => parseInt(x, 16)));
+  return {
+    async refill() {
+      pool = hexBytes(await sha256hex(seed + "|" + ctr));
+      ctr++; pos = 0;
+    },
+    async uint64() {
+      if (pos + 8 > pool.length) await this.refill();
+      let v = 0n;
+      for (let i = 0; i < 8; i++) v = (v << 8n) | BigInt(pool[pos + i]);
+      pos += 8;
+      return v;
+    },
+    async below(n) {                       // n > 0n
+      const limit = ((1n << 64n) - 1n) / n * n;
+      for (;;) {
+        const v = await this.uint64();
+        if (v < limit) return v % n;
+      }
+    },
+  };
+}
+
+// Mirror of p/fairness.Draw: weighted, without replacement, canonical order.
+async function drawWinners(seed, tickets, k) {
+  let pool = tickets.map(t => ({ id: t.address, w: BigInt(t.weight) }));
+  const out = [];
+  if (k <= 0 || pool.length === 0) return out;
+  if (k > pool.length) k = pool.length;
+  const st = makeStream(seed);
+  while (out.length < k) {
+    let total = 0n;
+    for (const t of pool) total += t.w;
+    if (total === 0n) break;
+    let pick = await st.below(total), at = -1, acc = 0n;
+    for (let i = 0; i < pool.length; i++) {
+      acc += pool[i].w;
+      if (pick < acc) { at = i; break; }
+    }
+    if (at < 0) break;
+    out.push(pool[at].id);
+    pool = pool.filter((_, i) => i !== at);
+  }
+  return out;
+}
+
+/* ---------------------------------------------------------------- verification */
+
+async function verify(proof) {
+  const checks = [];
+  const revealed = proof.entrants.filter(t => t.secret !== "");
+  const seedable = revealed.length > 0;
+
+  // 1. every revealed secret opens its own seal
+  let sealOk = true, badSeal = null;
+  for (const t of revealed) {
+    const want = await sha256hex("fairdrop/seal/v1|" + proof.domain + "|" + t.address + "|" + t.weight + "|" + t.secret);
+    if (want !== t.seal.toLowerCase()) { sealOk = false; badSeal = t.address; }
+  }
+  checks.push({
+    ok: sealOk, skip: !seedable,
+    text: seedable
+      ? (sealOk ? `all ${revealed.length} revealed secrets re-hash to the seal the chain holds`
+                : `a reveal does not open its seal: ${badSeal}`)
+      : "no ticket revealed yet — nothing to re-hash",
+  });
+
+  // 2. roster order is canonical
+  const addrs = proof.entrants.map(t => t.address);
+  const sorted = [...addrs].sort();
+  checks.push({
+    ok: JSON.stringify(addrs) === JSON.stringify(sorted),
+    text: "the roster is in ascending address order (" + addrs.length + " tickets)",
+  });
+
+  // 3. seed fold
+  let seed = "", preimage = "";
+  if (seedable) {
+    preimage = "fairdrop/seed/v1|" + proof.domain + "|" + proof.chain_id + "|" + proof.event + "|"
+             + revealed.map(t => t.seal.toLowerCase() + ":" + t.secret + "|").join("");
+    seed = await sha256hex(preimage);
+    checks.push({
+      ok: seed === proof.seed,
+      text: seed === proof.seed
+        ? "seed recomputes from the reveals: " + seed
+        : "seed mismatch — recomputed " + seed + " but the chain says " + proof.seed,
+    });
+  } else {
+    checks.push({ skip: true, text: "the draw has no seed yet" });
+  }
+
+  // 4. winners
+  let winners = [];
+  if (proof.seed) {
+    winners = await drawWinners(proof.seed, revealed, proof.slots);
+    const onchain = proof.entrants.filter(t => t.rank > 0).sort((a, b) => a.rank - b.rank).map(t => t.address);
+    const same = JSON.stringify(winners) === JSON.stringify(onchain);
+    checks.push({
+      ok: same,
+      text: same
+        ? `the ${winners.length} winner(s) recompute from the seed, in the same order`
+        : "winner order differs from the chain",
+    });
+  } else {
+    checks.push({ skip: true, text: "no draw has been recorded for this event" });
+  }
+
+  return { checks, seed, preimage, winners, seedable };
+}
+
+/* ---------------------------------------------------------------- rendering */
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function short(a) { return a.length > 20 ? a.slice(0, 10) + "…" + a.slice(-6) : a; }
+function badge(ph) {
+  const map = { open: "open", reveal: "reveal", drawable: "drawable", drawn: "drawn", cancelled: "cancelled" };
+  return `<span class="badge ${map[ph] || ""}">${esc(ph || "?")}</span>`;
+}
+
+async function loadDraws() {
+  const chips = document.getElementById("chips");
+  try {
+    const n = Number(await qeval(`EventCount()`));
+    S.count = n;
+    if (!n) { chips.innerHTML = `<p class="muted">no draws on this realm yet</p>`; return; }
+    const ids = [];
+    for (let i = 1; i <= n; i++) ids.push(i);
+    chips.innerHTML = ids.map(i => `<button class="chip" data-id="${i}" aria-pressed="false">draw #${i}</button>`).join("");
+    chips.querySelectorAll(".chip").forEach(b => b.addEventListener("click", () => selectDraw(Number(b.dataset.id))));
+    await selectDraw(n);                      // newest first
+  } catch (e) {
+    chips.innerHTML = `<p class="err">could not reach the chain: ${esc(e.message)}</p>`;
+  }
+}
+
+async function selectDraw(id) {
+  S.current = id;
+  document.querySelectorAll("#chips .chip").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.id) === id)));
+  document.getElementById("eventCard").innerHTML = `<p class="muted">reading draw #${id}…</p>`;
+  document.getElementById("sideCard").innerHTML = "";
+  document.getElementById("checks").innerHTML = "";
+  document.getElementById("verdict").innerHTML = "";
+  document.getElementById("preimage").textContent = "—";
+
+  try {
+    const proof = JSON.parse(await qeval(`Proof(${id})`));
+    let phase = "";
+    try { phase = await qeval(`GetEvent(${id}).Phase(${Math.floor(Date.now() / 1000)})`); } catch (e) { phase = ""; }
+    S.proof = proof; S.phase = phase;
+    renderEvent(proof, phase);
+    const v = await verify(proof);
+    renderChecks(proof, v);
+  } catch (e) {
+    document.getElementById("eventCard").innerHTML = `<p class="err">${esc(e.message)}</p>`;
+  }
+}
+
+function renderEvent(p, phase) {
+  const revealed = p.entrants.filter(t => t.secret !== "");
+  const ranked = p.entrants.filter(t => t.rank > 0);
+
+  const rows = p.entrants.map(t => {
+    const win = t.rank > 0;
+    const forfeit = t.secret === "";
+    return `<tr class="${win ? "win" : ""} ${forfeit ? "forfeit" : ""}">
+      <td class="addr">${esc(t.address)}</td>
+      <td>${t.weight}</td>
+      <td class="hex">${esc(short(t.seal))}</td>
+      <td>${t.secret ? `<span class="hex">${esc(short(t.secret))}</span>` : `<span class="muted">forfeit</span>`}</td>
+      <td>${win ? `<strong class="ok">#${t.rank}</strong>` : "—"}</td></tr>`;
+  }).join("");
+
+  document.getElementById("eventCard").innerHTML = `
+    <div class="row" style="justify-content:space-between">
+      <div><strong>${esc(LABELS[p.event] || "Draw #" + p.event)}</strong>
+        <span class="muted">&nbsp;·&nbsp; draw #${p.event}</span></div>
+      ${badge(phase)}
+    </div>
+    <dl class="kv" style="margin-top:12px">
+      <dt>slots</dt><dd>${p.slots} winner(s)</dd>
+      <dt>tickets</dt><dd>${p.entrants.length} sealed · ${revealed.length} revealed${p.entrants.length - revealed.length ? ` · ${p.entrants.length - revealed.length} forfeited` : ""}</dd>
+      <dt>domain</dt><dd class="hex">${esc(p.domain)}</dd>
+      <dt>chain</dt><dd>${esc(p.chain_id)}</dd>
+      <dt>seed</dt><dd class="hex">${p.seed ? esc(p.seed) : `<span class="muted">not drawn</span>`}</dd>
+    </dl>
+    <h3>tickets</h3>
+    <table><tr><th>entrant</th><th>wt</th><th>seal</th><th>secret</th><th>rank</th></tr>${rows ||
+      `<tr><td colspan="5" class="muted">nobody sealed a ticket</td></tr>`}</table>`;
+
+  const winners = ranked.sort((a, b) => a.rank - b.rank);
+  document.getElementById("sideCard").innerHTML = `
+    <strong>${p.seed ? "The result" : "Awaiting a draw"}</strong>
+    ${p.seed ? winners.map(w => `<div class="row" style="margin-top:10px; gap:10px">
+        <span class="badge drawn">#${w.rank}</span>
+        <span class="addr mono" style="font-size:12.5px; word-break:break-all">${esc(w.address)}</span>
+        <span class="pill">weight ${w.weight}</span></div>`).join("")
+      : `<p class="muted">No seed yet. ${p.entrants.length} ticket(s), ${revealed.length} revealed.</p>`}
+    <h3>where this comes from</h3>
+    <p class="muted" style="font-size:12.5px">one <span class="mono">vm/qeval_json</span> call:
+      <span class="mono">Proof(${p.event})</span> on
+      <span class="mono">${esc(pkg.split("/")[0])}/…/fairdrop</span>.
+      <a href="https://onyx.testnets.gno.land/r/${esc(pkg)}:event/${p.event}">the realm's own page</a> ·
+      <a href="https://onyx.testnets.gno.land/r/${esc(pkg)}:event/${p.event}/verify">its verify page</a></p>
+    ${S.phase ? `<p class="muted" style="font-size:12.5px">phase read as <span class="mono">GetEvent(${p.event}).Phase(now)</span></p>` : ""}`;
+}
+
+function renderChecks(p, v) {
+  document.getElementById("checkTitle").textContent = `draw #${p.event} — recomputed in this tab`;
+  document.getElementById("checkWhen").textContent = new Date().toLocaleString();
+  document.getElementById("checks").innerHTML = v.checks.map(c => `
+    <div class="check"><div class="mark ${c.skip ? "skip" : c.ok ? "ok" : "no"}">${c.skip ? "–" : c.ok ? "✓" : "✗"}</div>
+      <div>${esc(c.text)}</div></div>`).join("");
+  const hard = v.checks.filter(c => !c.skip);
+  const allOk = hard.length > 0 && hard.every(c => c.ok);
+  document.getElementById("verdict").innerHTML = hard.length === 0
+    ? `<div class="banner ok">Nothing to check yet: the draw has not produced a result.</div>`
+    : allOk
+      ? `<div class="banner ok">Every check passed. The winners above follow from the seals, the revealed secrets and the weights on chain — recomputed here, not fetched as a conclusion.</div>`
+      : `<div class="banner no">At least one check failed. Treat the result as unproven and read the failing line.</div>`;
+  if (v.preimage) document.getElementById("preimage").textContent = v.preimage;
+}
+
+/* ---------------------------------------------------------------- seal tool */
+
+const form = ["fAddr", "fWeight", "fSecret"].map(id => document.getElementById(id));
+const sealOut = document.getElementById("fSeal");
+const cmdOut = document.getElementById("fCmd");
+
+async function buildSeal() {
+  const addr = form[0].value.trim();
+  const weight = form[1].value.trim() || "1";
+  const secret = form[2].value;
+  const err = document.getElementById("sealErr");
+  err.textContent = "";
+  sealOut.value = "";
+  if (!/^g1[a-z0-9]{38}$/.test(addr)) { err.textContent = "that is not a g1… address"; return; }
+  if (!/^\d+$/.test(weight) || Number(weight) < 1) { err.textContent = "weight must be a positive integer"; return; }
+  if (secret.length < 16 || secret.length > 256 || !/^[\x21-\x7e]+$/.test(secret)) {
+    err.textContent = "secret must be 16–256 printable ASCII characters, no spaces"; return;
+  }
+  // the event the seal is for: the selected draw, or the next one
+  const ev = S.current || 1;
+  const domain = REALM + "#" + ev;
+  const seal = await sha256hex("fairdrop/seal/v1|" + domain + "|" + addr + "|" + weight + "|" + secret);
+  sealOut.value = seal;
+  cmdOut.textContent =
+`# seal for draw #${ev} (${domain})
+gnokey maketx call -pkgpath ${REALM} -func Register \\
+  -args ${ev} -args ${seal} -args ${weight} \\
+  -gas-fee 1000000ugnot -gas-wanted 5000000 -broadcast \\
+  -chainid onyx-1 -remote ${RPC} YOUR_KEY
+
+# after entries close, reveal with the secret you kept:
+gnokey maketx call -pkgpath ${REALM} -func Reveal -args ${ev} -args '${secret}' … YOUR_KEY`;
+}
+
+document.getElementById("bGen").addEventListener("click", () => {
+  const b = new Uint8Array(32);
+  crypto.getRandomValues(b);
+  form[2].value = [...b].map(x => x.toString(16).padStart(2, "0")).join("");
+  buildSeal();
+});
+document.getElementById("bSeal").addEventListener("click", buildSeal);
+document.getElementById("bCopy").addEventListener("click", async () => {
+  if (!sealOut.value) return;
+  try { await navigator.clipboard.writeText(sealOut.value); document.getElementById("bCopy").textContent = "copied"; }
+  catch (e) { sealOut.select(); }
+  setTimeout(() => (document.getElementById("bCopy").textContent = "copy"), 1200);
+});
+form.forEach(el => el.addEventListener("input", () => { if (sealOut.value) buildSeal(); }));
+
+loadDraws();
+</script>
+</body>
+</html>
